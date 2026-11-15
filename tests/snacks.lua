@@ -77,122 +77,24 @@ snacks.image.doc.hover = hover
 vim.bo.modified = false
 vim.cmd.enew()
 
-local make_animation = opts.dashboard.sections[1]
-assert(type(make_animation) == "function", "Dashboard palette should be resolved when it opens")
-local saved_highlights = {}
-for group, fg in pairs { Function = 0x112233, Type = 0x445566, Special = 0x778899 } do
-  saved_highlights[group] = vim.api.nvim_get_hl(0, { name = group })
-  vim.api.nvim_set_hl(0, group, { fg = fg })
-end
-local animation = make_animation()
-for _, option in ipairs { "--rain-colors", "--final-gradient-stops" } do
-  assert(
-    animation.cmd:find(option .. " 112233 445566 778899", 1, true),
-    "Rain and final logo must use the theme's Function, Type, and Special colours"
-  )
-end
-vim.api.nvim_set_hl(0, "Function", { fg = 0xabcdef })
-assert(
-  make_animation().cmd:find("--rain-colors abcdef 445566 778899", 1, true),
-  "Reopening the dashboard must pick up changed theme colours"
-)
-for group, hl in pairs(saved_highlights) do
-  vim.api.nvim_set_hl(0, group, hl)
-end
-assert(animation.cmd:find("--frame-rate 375", 1, true), "Rain should run at the faster 375 fps rate")
-assert(animation.section == "terminal" and animation.cmd:find("rain", 1, true), "Dashboard must use rain")
-assert(animation.ttl == 0 and animation.height == 9, "Banner needs eight rows plus terminal setup space")
-assert(not animation.cmd:find("--no-color", 1, true), "Rain should have colour enabled")
-local effect_cmd = animation.cmd:gsub(" && read %-r _$", "")
-assert(effect_cmd ~= animation.cmd, "Successful playback must wait quietly instead of printing an exit message")
-local raw_frames = vim.fn.system(effect_cmd:gsub("%-%-frame%-rate %d+", "--frame-rate 0"))
-assert(vim.v.shell_error == 0, "Rain command failed")
-assert(raw_frames:find("\27[38;2;", 1, true), "Rain animation must emit colour codes")
-local function animation_buffer(dashboard)
-  for _, win in ipairs(vim.api.nvim_list_wins()) do
-    local conf = vim.api.nvim_win_get_config(win)
-    local buf = vim.api.nvim_win_get_buf(win)
-    if conf.relative == "win" and conf.win == dashboard.win and vim.bo[buf].buftype == "terminal" then return buf end
-  end
-end
 local dashboard = snacks.dashboard()
-local first_animation = assert(animation_buffer(dashboard), "Dashboard animation did not start")
-local first_job = vim.b[first_animation].terminal_job_id
-assert(first_job and vim.fn.jobwait({ first_job }, 0)[1] == -1, "Rain animation did not run")
 local rendered = table.concat(vim.api.nvim_buf_get_lines(dashboard.buf, 0, -1, false), "\n")
-for _, label in ipairs { "Neovim", "Find files", "Buffers", "Keymaps", "LazyGit", "Plugins" } do
+for _, line in ipairs(vim.split(require("user.dashboard").options().preset.header, "\n")) do
+  assert(rendered:find(line, 1, true), "Dashboard did not render the static logo")
+end
+for _, label in ipairs { "Find files", "Buffers", "Keymaps", "LazyGit", "Plugins" } do
   assert(rendered:find(label, 1, true), "Dashboard is missing " .. label)
 end
 assert(not rendered:find("Session", 1, true), "Dashboard should not advertise disabled session management")
+for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+  assert(vim.bo[buf].buftype ~= "terminal", "Dashboard must not launch a terminal")
+end
 feed "b"
 assert(vim.wait(2000, function() return #snacks.picker.get() > 0 end, 10), "Dashboard buffer action did not work")
 local picker = snacks.picker.get()[1]
 assert(picker.opts.source == "buffers")
 picker:close()
 if dashboard.win and vim.api.nvim_win_is_valid(dashboard.win) then vim.api.nvim_win_close(dashboard.win, true) end
-assert(
-  vim.wait(1000, function() return vim.fn.jobwait({ first_job }, 0)[1] ~= -1 end, 10),
-  "Closing the dashboard did not stop its animation"
-)
-
-dashboard = snacks.dashboard()
-local animated_buf = assert(animation_buffer(dashboard), "Rain did not replay")
-local animated_job = vim.b[animated_buf].terminal_job_id
-local shell_pid = vim.fn.jobpid(animated_job)
-assert(
-  vim.wait(2000, function() return #vim.api.nvim_get_proc_children(shell_pid) > 0 end, 20),
-  "Rain subprocess did not start"
-)
-assert(
-  vim.wait(15000, function() return #vim.api.nvim_get_proc_children(shell_pid) == 0 end, 50),
-  "Rain did not finish"
-)
-assert(vim.fn.jobwait({ animated_job }, 0)[1] == -1, "Terminal must wait quietly after successful playback")
-local banner = vim.fn.system(effect_cmd:gsub(" | ttfx.*$", ""))
-local expected_lines = vim.split(banner, "\n")
-assert(
-  #expected_lines == 8 and not banner:match "%]$",
-  "Banner should preserve the supplied art without the paste artifact"
-)
-assert(
-  vim.wait(1000, function()
-    local win = vim.fn.win_findbuf(animated_buf)[1]
-    local top = vim.api.nvim_win_call(win, vim.fn.winsaveview).topline
-    local frame = vim.api.nvim_buf_get_lines(animated_buf, top - 1, top - 1 + vim.api.nvim_win_get_height(win), false)
-    for start = 1, #frame - #expected_lines + 1 do
-      local matches = true
-      for i, line in ipairs(expected_lines) do
-        if frame[start + i - 1]:gsub("%s+$", "") ~= line:gsub("%s+$", "") then
-          matches = false
-          break
-        end
-      end
-      if matches then return true end
-    end
-    return false
-  end, 10),
-  "Rain final frame is clipped in the visible terminal window"
-)
-local completed_frame = table.concat(vim.api.nvim_buf_get_lines(animated_buf, 0, -1, false), "\n")
-assert(not completed_frame:find("Process exited", 1, true), "Completed logo must not show process-exit text")
-vim.api.nvim_win_close(dashboard.win, true)
-assert(
-  vim.wait(1000, function() return vim.fn.jobwait({ animated_job }, 0)[1] ~= -1 end, 10),
-  "Closing the dashboard did not stop its waiting terminal"
-)
-
-local executable = vim.fn.executable
-vim.fn.executable = function(name) return name == "ttfx" and 0 or executable(name) end
-assert(not animation.enabled(), "Missing ttfx should use the static header")
-local fallback = snacks.dashboard()
-assert(not animation_buffer(fallback), "Static fallback should not launch a terminal")
-vim.api.nvim_win_close(fallback.win, true)
-vim.fn.executable = executable
-local columns = vim.o.columns
-vim.o.columns = opts.dashboard.width - 1
-assert(not animation.enabled(), "Narrow terminals should use the compact header")
-vim.o.columns = columns
-
 vim.cmd.cd(project)
 feed " gg"
 local terminal = snacks.terminal.list()[1]
@@ -202,4 +104,4 @@ local job = vim.b[terminal.buf].terminal_job_id
 assert(job and vim.fn.jobwait({ job }, 100)[1] == -1, "LazyGit exited instead of opening")
 vim.api.nvim_chan_send(job, "q")
 assert(vim.wait(3000, function() return vim.fn.jobwait({ job }, 0)[1] ~= -1 end, 10), "LazyGit did not quit")
-print "PASS: smooth scrolling disabled, faster theme-coloured rain/final frame/replay/quiet completion/cleanup/fallbacks, buffers, images, and LazyGit"
+print "PASS: smooth scrolling disabled, static dashboard logo and keys, buffers, images, and LazyGit"
