@@ -15,24 +15,28 @@ function M.setup()
     or (vim.fn.executable "xclip" == 1 and vim.env.DISPLAY)
     or (vim.fn.executable "xsel" == 1 and vim.env.DISPLAY)
     or (vim.fn.executable "wl-copy" == 1 and vim.env.WAYLAND_DISPLAY)
-  if has_osc52 and not has_native_clipboard then
-    vim.g.clipboard = {
-      name = "OSC 52",
-      copy = {
-        ["+"] = osc52.copy "+",
-        ["*"] = osc52.copy "*",
-      },
-      paste = vim.env.HERDR_PANE_ID and {
-        -- Herdr forwards OSC 52 writes but does not return clipboard-read
-        -- responses, so avoid blocking until Neovim's OSC 52 timeout.
-        ["+"] = function() return { {}, "v" } end,
-        ["*"] = function() return { {}, "v" } end,
-      } or {
-        ["+"] = osc52.paste "+",
-        ["*"] = osc52.paste "*",
-      },
-    }
+  if not has_osc52 or has_native_clipboard then return end
+
+  -- Reads are never sent to the terminal: Herdr and tmux don't answer them, and
+  -- Herdr's environment doesn't survive SSH, so with unnamedplus every put would
+  -- stall for up to 10 seconds. Puts reuse Neovim's last copy; paste text copied
+  -- elsewhere with the terminal's paste key.
+  local copied = {}
+  local function copy(reg)
+    local send = osc52.copy(reg)
+    return function(lines, regtype)
+      copied[reg] = { lines, regtype }
+      send(lines)
+    end
   end
+  local function paste(reg)
+    return function() return copied[reg] or { {}, "v" } end
+  end
+  vim.g.clipboard = {
+    name = "OSC 52",
+    copy = { ["+"] = copy "+", ["*"] = copy "*" },
+    paste = { ["+"] = paste "+", ["*"] = paste "*" },
+  }
 end
 
 return M

@@ -213,17 +213,22 @@ check_preview_scroll(ui.state.input_win, ui.state.list_win, ui.state.preview_win
 ui.close()
 
 -- Exercise the thin AstroNvim hook without touching a real clipboard.
-local executable, clipboard, pane = vim.fn.executable, vim.g.clipboard, vim.env.HERDR_PANE_ID
+local executable, clipboard, ui_send = vim.fn.executable, vim.g.clipboard, vim.api.nvim_ui_send
+local sent = {}
 vim.fn.executable = function() return 0 end
-vim.env.HERDR_PANE_ID = "test-pane"
+vim.api.nvim_ui_send = function(seq) table.insert(sent, seq) end
 dofile(vim.env.NVIM_TEST_ROOT .. "/lua/polish.lua")
 assert(vim.g.clipboard.name == "OSC 52", "Clipboard fallback was lost")
-assert(vim.deep_equal(vim.g.clipboard.paste["+"](), { {}, "v" }), "Herdr clipboard reads must not block")
+assert(vim.deep_equal(vim.g.clipboard.paste["+"](), { {}, "v" }), "Empty clipboard reads must not block")
+vim.g.clipboard.copy["+"]({ "copied" }, "V")
+assert(#sent == 1 and sent[1]:find(vim.base64.encode "copied", 1, true), "Copy did not send OSC 52")
+assert(vim.deep_equal(vim.g.clipboard.paste["+"](), { { "copied" }, "V" }), "Reads must reuse the last copy")
+assert(#sent == 1, "Clipboard reads must not query the terminal")
 vim.fn.executable = function(name) return name == "pbcopy" and 1 or 0 end
 vim.g.clipboard = { name = "native clipboard fixture" }
 dofile(vim.env.NVIM_TEST_ROOT .. "/lua/polish.lua")
 assert(vim.g.clipboard.name == "native clipboard fixture", "Native clipboard configuration was overwritten")
-vim.fn.executable, vim.g.clipboard, vim.env.HERDR_PANE_ID = executable, clipboard, pane
+vim.fn.executable, vim.g.clipboard, vim.api.nvim_ui_send = executable, clipboard, ui_send
 
 -- Local window navigation wins; Herdr is contacted only at the editor edge.
 local system, herdr = vim.fn.system, vim.env.HERDR_BIN_PATH
