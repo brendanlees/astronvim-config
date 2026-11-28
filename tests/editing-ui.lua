@@ -231,7 +231,8 @@ assert(vim.g.clipboard.name == "native clipboard fixture", "Native clipboard con
 vim.fn.executable, vim.g.clipboard, vim.api.nvim_ui_send = executable, clipboard, ui_send
 
 -- Local window navigation wins; Herdr is contacted only at the editor edge.
-local system, herdr = vim.fn.system, vim.env.HERDR_BIN_PATH
+local system, herdr, rex_block, tmux = vim.fn.system, vim.env.HERDR_BIN_PATH, vim.env.REX_BLOCK, vim.env.TMUX
+vim.env.TMUX = nil
 local command
 vim.fn.system = function(args)
   command = args
@@ -248,8 +249,16 @@ assert(
   vim.deep_equal(command, { "test-herdr", "pane", "focus", "--direction", "left", "--pane", "test-pane" }),
   "Herdr navigation lost its explicit pane target"
 )
+-- Rex sits outside Herdr and tmux, so it is used only when neither is present.
+vim.env.REX_BLOCK, command = "block:test", nil
+feed "<C-h>"
+assert(command[1] == "test-herdr", "Rex navigation took precedence over Herdr")
+vim.env.HERDR_PANE_ID, command = nil, nil
+feed "<C-h>"
+assert(vim.deep_equal(command, { "rex", "focus", "left" }), "Rex navigation was not used at the editor edge")
 vim.api.nvim_win_close(right, true)
 vim.fn.system, vim.env.HERDR_PANE_ID, vim.env.HERDR_BIN_PATH = system, pane, herdr
+vim.env.REX_BLOCK, vim.env.TMUX = rex_block, tmux
 
 vim.opt.rtp:append(vim.env.NVIM_TEST_PLUGINS .. "/AstroNvim")
 vim.opt.rtp:append(vim.env.NVIM_TEST_PLUGINS .. "/LuaSnip")
