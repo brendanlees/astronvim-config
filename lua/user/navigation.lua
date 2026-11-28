@@ -14,6 +14,10 @@ local function navigate(wincmd, dir)
   elseif vim.env.TMUX and vim.env.TMUX ~= "" then
     local tmux_direction = { left = "Left", down = "Down", up = "Up", right = "Right" }
     pcall(vim.cmd, "TmuxNavigate" .. tmux_direction[dir])
+  elseif vim.env.REX_BLOCK and vim.env.REX_BLOCK ~= "" then
+    -- Checked last: Rex is the outermost multiplexer when Herdr or tmux runs
+    -- inside it. The CLI defaults to the session holding REX_BLOCK.
+    vim.fn.system { "rex", "focus", dir }
   end
 end
 
@@ -21,7 +25,7 @@ local function map(lhs, wincmd, dir)
   vim.keymap.set("n", lhs, function() navigate(wincmd, dir) end, {
     silent = true,
     noremap = true,
-    desc = "Navigate " .. dir .. " (vim/herdr)",
+    desc = "Navigate " .. dir .. " (vim/herdr/tmux/rex)",
   })
 end
 
