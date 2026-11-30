@@ -61,7 +61,7 @@ local ok, err = xpcall(function()
   assert(data.id == "stable-custom-id", "existing ID changed")
   assert(data.created == "2018-03-04 05:06:07", "creation date changed")
   assert(data.modified == "2030-01-01 00:00:00", "edited note did not receive a UTC timestamp")
-  assert(vim.deep_equal(data.aliases, { "Actual heading", "Older title" }), "heading is not the first unique alias")
+  assert(vim.deep_equal(data.aliases, { "Older title", "Actual heading" }), "heading was not appended after existing aliases")
   assert(vim.deep_equal(data.tags, { "alpha", "zeta" }), "tags were not normalised")
   assert(vim.deep_equal(data.links, { "[[Z]]", "[[A]]" }), "unrelated array changed: " .. vim.inspect(data.links))
   assert(data.date == "2017-01-02", "semantic date changed")
@@ -109,7 +109,7 @@ local ok, err = xpcall(function()
   data = read(path)
   assert(data.modified == "2030-01-01 00:01:00", "autosave missed metadata updates")
   assert(
-    vim.deep_equal(data.aliases, { "Renamed heading", "Actual heading", "Older title" }),
+    vim.deep_equal(data.aliases, { "Older title", "Actual heading", "Renamed heading" }),
     "renaming a heading lost existing aliases"
   )
 

@@ -93,8 +93,11 @@ function M.frontmatter(note)
   end
 
   local aliases = {}
-  if title then aliases[#aliases + 1] = title end
   vim.list_extend(aliases, out.aliases or {})
+  -- The heading trails hand-ordered aliases so frontmatter alias positions
+  -- (which the weekly picker reads) are stable; it is a no-op when the title
+  -- is already listed.
+  if title then aliases[#aliases + 1] = title end
   -- Old headings remain useful aliases; without a tracking property we cannot
   -- distinguish an old generated alias from one deliberately added by hand.
   out.aliases = unique(aliases, function(alias)
